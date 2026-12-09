@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING
 from . import eco  # noqa: F401  (registers the eco task texts)
 from .fertilizer import bed_fertilizer_plan
 from .i18n import t
-from .models import PlantingStatus, TaskPriority, TaskSource, TaskType, present_in
+from .models import Hemisphere, PlantingStatus, TaskPriority, TaskSource, TaskStatus, TaskType, present_in
 from .region import season_anchors, season_for_date
 
 if TYPE_CHECKING:
@@ -185,6 +185,86 @@ PERENNIAL_RULES: tuple[tuple[str, TaskType, str, int, int, str], ...] = (
 )
 
 
+# --------------------------------------------------------------------------- #
+# Whitewash (shading paint) on the greenhouse glass - 2.3.0
+# --------------------------------------------------------------------------- #
+WHITEWASH_ON_C = 25.0  # inside temperature expected: time to whitewash, even before the calendar date
+WHITEWASH_URGENT_C = 28.0  # ... and urgently
+WHITEWASH_OFF_MAX_C = 20.0  # outside highs of the coming days below this: cool enough to wash it off
+WHITEWASH_STILL_HOT_C = 25.0  # inside still this warm: wait with washing it off
+WHITEWASH_EARLY_WEEKS = 3  # no whitewash before last frost minus this (light matters more in early spring)
+LIGHT_FALLING_WEEKS = 6  # weeks after midsummer when the light clearly falls
+
+
+@dataclass(frozen=True, slots=True)
+class Whitewash:
+    """Is the whitewash on the glass of this greenhouse?  ``on`` is None while no task was ever ticked off."""
+
+    on: bool | None
+    since: date | None = None
+
+
+def whitewash_state(data, zone_id: str) -> Whitewash:
+    """Remembered per greenhouse: the latest whitewash task ticked off (done) decides."""
+    latest: tuple[date, bool] | None = None
+    for task in data.tasks:
+        if not task.key or task.status is not TaskStatus.DONE or task.completed_at is None:
+            continue
+        for rid, on in (("gh_shading_on", True), ("gh_shading_off", False)):
+            if task.key.startswith(f"m:{rid}:{zone_id}:"):
+                day = task.completed_at.date()
+                if latest is None or day >= latest[0]:
+                    latest = (day, on)
+    return Whitewash(None) if latest is None else Whitewash(latest[1], latest[0])
+
+
+def _midsummer(region, season: int) -> date:
+    return date(season, 12, 21) if region.hemisphere is Hemisphere.SOUTH else date(season, 6, 21)
+
+
+def _shading(ctx: TaskContext, rule: Rule, zone, season: int, spec: TaskSpec) -> TaskSpec | None:
+    """Move the whitewash tasks with the weather; None = no task this season."""
+    today, lang = ctx.today, ctx.lang
+    state = whitewash_state(ctx.data, zone.id)
+    advice = ctx.greenhouse.get(zone.id)
+    inside = [v for v in (advice.inside_now_c, advice.forecast_max_c) if v is not None] if advice else []
+    hottest = max(inside, default=None)
+    anchors = season_anchors(ctx.data.settings.region, season)
+    if rule.id == "gh_shading_on":
+        if state.on and state.since and season_for_date(ctx.data.settings.region, state.since) == season:
+            return None  # already on this season
+        earliest = anchors.last_frost - timedelta(weeks=WHITEWASH_EARLY_WEEKS)
+        if hottest is not None and hottest >= WHITEWASH_ON_C and earliest <= today < spec.due:
+            spec.due = today
+            spec.window_start = min(spec.window_start or today, today)
+            spec.priority = TaskPriority.HIGH if hottest >= WHITEWASH_URGENT_C else TaskPriority.NORMAL
+            spec.description = (
+                f"{t('maint.gh_shading_on.hot', lang, zone=zone.name, temp=round(hottest))} {spec.description}"
+            )
+        elif hottest is not None and hottest >= WHITEWASH_URGENT_C and spec.due <= today:
+            spec.priority = TaskPriority.HIGH
+        return spec
+    # gh_shading_off
+    if state.on is False:
+        return None  # not on the glass (washed off, or never put on this season)
+    light_falls = _midsummer(ctx.data.settings.region, season) + timedelta(weeks=LIGHT_FALLING_WEEKS)
+    highs = [o.tmax for o in ctx.outlook[:5] if o.tmax is not None]
+    cool = bool(highs) and max(highs) < WHITEWASH_OFF_MAX_C and (hottest is None or hottest < WHITEWASH_STILL_HOT_C)
+    still_hot = (hottest is not None and hottest >= WHITEWASH_STILL_HOT_C) or (
+        bool(highs) and max(highs) >= WHITEWASH_STILL_HOT_C - 3
+    )
+    if light_falls <= today < spec.due and cool:
+        spec.due = today
+        spec.window_start = min(spec.window_start or today, today)
+        spec.description = f"{t('maint.gh_shading_off.cool', lang, temp=round(max(highs)))} {spec.description}"
+    elif spec.due <= today and still_hot and spec.window_end and today < spec.window_end:
+        spec.due = today + timedelta(days=1)  # wait for cooler days, within the window
+        spec.description = (
+            f"{t('maint.gh_shading_off.hot', lang, temp=round(max([*inside, *highs])))} {spec.description}"
+        )
+    return spec
+
+
 def _zone_has_plants(data, zone_id: str) -> bool:
     beds = {b.id for b in data.beds if b.zone_id == zone_id}
     return any(p.bed_id in beds for p in data.plantings)
@@ -217,22 +297,27 @@ def maintenance_specs(ctx: TaskContext) -> list[TaskSpec]:
         start, end = _window(due)
         if end < today or due > horizon:
             return
-        specs.append(
-            TaskSpec(
-                key=f"m:{rule.id}:{scope_id}:{season}",
-                type=rule.type,
-                due=max(due, today),
-                title_key=f"maint.{rule.id}",
-                title_params={**params, "handbook": rule.handbook},
-                description=t(f"maint.{rule.id}.desc", lang, **params),
-                window_start=start,
-                window_end=end,
-                priority=rule.priority,
-                minutes=rule.minutes,
-                source=TaskSource.GENERATED,
-                zone_id=zone_id,
-            )
+        spec = TaskSpec(
+            key=f"m:{rule.id}:{scope_id}:{season}",
+            type=rule.type,
+            due=max(due, today),
+            title_key=f"maint.{rule.id}",
+            title_params={**params, "handbook": rule.handbook},
+            description=t(f"maint.{rule.id}.desc", lang, **params),
+            window_start=start,
+            window_end=end,
+            priority=rule.priority,
+            minutes=rule.minutes,
+            source=TaskSource.GENERATED,
+            zone_id=zone_id,
         )
+        if rule.id in ("gh_shading_on", "gh_shading_off"):
+            zone = data.zone(scope_id)
+            shaded = _shading(ctx, rule, zone, season, spec) if zone is not None else spec
+            if shaded is None:
+                return
+            spec = shaded
+        specs.append(spec)
 
     seasons = (current - 1, current, current + 1)
     for season in seasons:

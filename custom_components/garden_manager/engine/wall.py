@@ -26,6 +26,7 @@ BLOCKS: dict[str, int] = {
     "sow_week": 1,
     "pests": 2,
     "garden": 1,
+    "greenhouse": 1,
     "sun": 1,
     "saying": 1,
     "fact": 2,
@@ -76,6 +77,26 @@ def clean_layout(raw: Any) -> list[dict[str, Any]] | None:
         seen.add(block)
         if len(out) >= MAX_BLOCKS:
             break
+    return out
+
+
+def greenhouses(data: Any) -> list[dict[str, Any]]:
+    """Per greenhouse: is the whitewash on the glass (2.3.0)?  ``whitewash`` None = not known yet."""
+    from .maintenance import whitewash_state
+
+    out: list[dict[str, Any]] = []
+    for zone in data.zones:
+        if not zone.is_enclosed:
+            continue
+        state = whitewash_state(data, zone.id)
+        out.append(
+            {
+                "zone_id": zone.id,
+                "name": zone.name,
+                "whitewash": state.on,
+                "since": state.since.isoformat() if state.since else None,
+            }
+        )
     return out
 
 

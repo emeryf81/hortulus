@@ -1133,4 +1133,6 @@ export interface WallData {
   eco_month: { title: string; text: string };
   recipe: { title: string; minutes: number | null; produce: string[]; course: string | null } | null;
   ready: { name: string; until: string | null }[];
+  /** Per greenhouse: is the whitewash on the glass (null: not known yet). 2.3.0 */
+  greenhouses?: { zone_id: string; name: string; whitewash: boolean | null; since: string | null }[];
 }

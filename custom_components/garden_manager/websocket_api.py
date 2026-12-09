@@ -792,6 +792,7 @@ def ws_wall_data(hass: HomeAssistant, connection: websocket_api.ActiveConnection
             "eco_month": {"title": title, "text": text},
             "recipe": wall.recipe_tip(cooking.suggest(ready, db, prefs, "nl", 6) if ready else [], today),
             "ready": [{"name": p["name"], "until": p.get("until")} for p in ready],
+            "greenhouses": wall.greenhouses(data),
         },
     )
 

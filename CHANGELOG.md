@@ -1,5 +1,34 @@
 # Changelog
 
+## 2.3.0 – 2026-12
+
+### Fixed
+- **Tasks that came back after ticking them off.** A routine (for example the pest check of a bed,
+  every 3 days) that was ticked off before its due date got a follow-up on that same date. From then
+  on the series had two finished occurrences with the same due date, and the merge counted the next
+  one from the *oldest* of them: after every tick a new open task appeared at once, still "overdue"
+  since the same day. The next occurrence now counts from the latest completion (or from the due
+  date, when ticked off early), and ticking off early moves the next one past the old due date.
+- **Old tasks that stayed overdue forever.** A generated task whose window (or routine) ended more
+  than two weeks ago, and that was not moved by hand to a later day, is now closed as skipped
+  (note `auto: expired`) and not created again - for example sowings of last winter that were never
+  ticked off, or a pest round of the past season.
+
+### Changed
+- **One disease round per day.** A raised disease risk no longer makes one task per disease per zone,
+  but one task a day: *Check for diseases: mildew, blight*, with per zone the plants and the reason
+  in the description and the highest priority of all zones. A round ticked off today does not come
+  back today, even when another zone joins later (key `w:disease:<day>`). EN/NL/FR/DE.
+
+### Added
+- **Whitewash follows the weather.** *Whitewash the greenhouse* comes forward as soon as 25 °C or
+  more is expected inside (high priority from 28 °C, never before last frost minus three weeks).
+  *Wash off the whitewash* comes forward once the light falls (six weeks after midsummer) and the
+  coming days stay below 20 °C, waits while it is still hot, and is left out when there is no
+  whitewash on the glass. Whether the whitewash is on is remembered per greenhouse (the latest
+  whitewash task ticked off) and shown in the new wall block *Serre*; `wall/data` returns
+  `greenhouses`.
+
 ## 2.2.1 – 2026-10
 
 ### Changed
