@@ -75,6 +75,34 @@ class Alert:
     bed_id: str | None = None
 
 
+def _disease_alerts(data: GardenData, zones: dict[str, Any], beds: dict[str, Any], today: date) -> list[Alert]:
+    """One disease alert per risk level ("high in A, B and C"), not one per zone."""
+    by_level: dict[str, list[Any]] = {"high": [], "moderate": []}
+    for zone in data.zones:
+        dz = zones[zone.id].disease
+        has_crops = any(beds[b.id].active_plantings for b in data.beds if b.zone_id == zone.id and b.id in beds)
+        if dz.level in by_level and has_crops:
+            by_level[dz.level].append((zone, dz))
+    out: list[Alert] = []
+    for level, hits in by_level.items():
+        if not hits:
+            continue
+        hits.sort(key=lambda h: h[0].name.casefold())
+        reasons = list(dict.fromkeys(r for _zone, dz in hits for r in dz.reasons))
+        out.append(
+            Alert(
+                f"disease:{level}:{today.isoformat()}",
+                "disease",
+                "critical" if level == "high" else "warning",
+                "alert.disease",
+                {"zone": ", ".join(z.name for z, _dz in hits), "zones": [z.name for z, _dz in hits],
+                 "level": level, "reasons": reasons},
+                zone_id=hits[0][0].id if len(hits) == 1 else None,
+            )
+        )  # fmt: skip
+    return out
+
+
 @dataclass(slots=True)
 class BedAnalysis:
     bed_id: str
@@ -568,20 +596,7 @@ def analyze(
                     bed_id=bed.id,
                 )
             )
-    for zone in data.zones:
-        dz = zones[zone.id].disease
-        has_crops = any(beds[b.id].active_plantings for b in data.beds if b.zone_id == zone.id and b.id in beds)
-        if dz.level in ("moderate", "high") and has_crops:
-            alerts.append(
-                Alert(
-                    f"disease:{zone.id}:{today.isoformat()}",
-                    "disease",
-                    "critical" if dz.level == "high" else "warning",
-                    "alert.disease",
-                    {"zone": zone.name, "level": dz.level, "reasons": dz.reasons},
-                    zone_id=zone.id,
-                )
-            )
+    alerts.extend(_disease_alerts(data, zones, beds, today))
     for bed in data.beds:
         nb = beds[bed.id].nutrients
         if nb.status in ("deficient", "excess"):

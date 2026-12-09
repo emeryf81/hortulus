@@ -19,6 +19,10 @@
   but one task a day: *Check for diseases: mildew, blight*, with per zone the plants and the reason
   in the description and the highest priority of all zones. A round ticked off today does not come
   back today, even when another zone joins later (key `w:disease:<day>`). EN/NL/FR/DE.
+- **Disease alerts grouped.** The dashboard, the wall screen and the phone no longer get one
+  *Disease risk high in …* per zone, but one per risk level: *Disease risk high in Outdoor 4,
+  Wooden boxes, Side garden* (key `disease:<level>:<day>`, params `zones` and the reasons of all
+  zones).
 
 ### Added
 - **Whitewash follows the weather.** *Whitewash the greenhouse* comes forward as soon as 25 °C or
