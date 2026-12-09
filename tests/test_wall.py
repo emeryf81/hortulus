@@ -76,6 +76,9 @@ async def test_the_wall_is_arranged_and_kept_in_the_settings(
     assert res["user_id"] == uid and res["can_arrange"] is True
     assert res["saying"] and res["fact"] and res["eco_month"]["text"]
     assert set(res["blocks"]) == set(wall.BLOCKS)
+    # 2.3.0: per greenhouse whether the whitewash is on (not known before a task was ticked off)
+    assert res["greenhouses"] == wall.greenhouses(data)
+    assert all(g["whitewash"] is None for g in res["greenhouses"])
 
     layout = [{"id": "saying", "w": 1}, {"id": "radar", "w": 2}, {"id": "nope", "w": 1}]
     await client.send_json({"id": 2, "type": "garden_manager/wall/layout", "layout": layout})

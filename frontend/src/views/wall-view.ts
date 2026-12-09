@@ -41,6 +41,7 @@ const NL: Record<string, { name: string; about: string }> = {
   sow_week: { name: "Zaaien en planten", about: "Wat deze week gezaaid of uitgeplant mag worden" },
   pests: { name: "Plagen", about: "Welke plagen nu of binnenkort actief zijn, met een biologische tip" },
   garden: { name: "Je tuin", about: "Bedden, teelten in de grond en de oogst van dit jaar" },
+  greenhouse: { name: "Serre", about: "Of het serrewit op het glas zit, per serre" },
   sun: { name: "Zon", about: "Zonsopgang en zonsondergang" },
   saying: { name: "Weerspreuk", about: "Een oude weerspreuk voor deze maand" },
   fact: { name: "Weetje", about: "Elke dag een weetje over biologisch tuinieren" },
@@ -365,6 +366,12 @@ export class WallView extends LitElement {
           <div class="stat"><b>${crops.size}</b><span>soorten</span></div>
           <div class="stat"><b>${kg.toLocaleString(loc, { maximumFractionDigits: 1 })}</b><span>kg geoogst in ${season}</span></div>
         </div>`;
+      }
+      case "greenhouse": {
+        const gh = this.data?.greenhouses ?? [];
+        if (!gh.length) return html`<p class="empty">Geen serre in je tuin.</p>`;
+        return html`<ul class="list">${gh.map((g) => html`<li><span>${g.whitewash ? "⬜" : "🪟"} <b>${g.name}</b>
+            <small>${g.whitewash == null ? "Serrewit: nog niet afgevinkt" : g.whitewash ? `Serrewit erop${g.since ? ` sinds ${formatDate(g.since, this.lang)}` : ""}` : `Geen serrewit${g.since ? ` (afgewassen ${formatDate(g.since, this.lang)})` : ""}`}</small></span></li>`)}</ul>`;
       }
       case "sun": {
         const sun = this.hass.states?.["sun.sun"];

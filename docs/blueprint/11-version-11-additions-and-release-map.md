@@ -585,7 +585,7 @@ See [ENTITY_REFERENCE](../en/ENTITY_REFERENCE.md). Storage schema 1.5 added `fea
 `water_balance`, `irrigation_log`, `settings.irrigation` and `settings.resources`
 (migration `_v1_4_to_1_5`); later minors are listed in 3.6 (current: 1.8).
 
-### 11.9 Release map 1.0 → 2.2.1
+### 11.9 Release map 1.0 → 2.3.0
 
 Where each release put its code (details per release in [`CHANGELOG.md`](../../CHANGELOG.md)).
 
@@ -607,6 +607,7 @@ Where each release put its code (details per release in [`CHANGELOG.md`](../../C
 | 2.1.0 | battery as a start signal, rain water first with pump energy, frost heating with a weekly budget, self‑learning water factor per bed, harvest expectations from own years, photo diagnosis through an AI task, tasks copied into another calendar; WCAG 2.1 AA check and CI on the oldest supported Home Assistant | `engine/adaptive.py`, `engine/photo_diagnosis.py`, `engine/records.py`, `controllers.py`, `calendar_mirror.py`, `frontend/test-ui/a11y.mjs` |
 | 2.2.0 | the wall screen as a grid of blocks the gardener arranges (drag, width, 18 blocks incl. rain radar, agenda, weather saying, recipe tip, organic fact; Dutch for now), kept in `settings.wall_layout` | `engine/wall.py`, `frontend/src/views/wall-view.ts`, `websocket_api.py` (`wall/data`, `wall/layout`) |
 | 2.2.1 | everyone arranges their own wall, kept by user in `settings.wall_layouts` (the 2.2.0 `wall_layout` stays as the starting wall); `wall/layout` no longer admin-only | `engine/wall.py` (`layout_for`), `operations.py`, `websocket_api.py`, `frontend/src/views/wall-view.ts` |
+| 2.3.0 | a routine ticked off again counts from its latest completion (no more tasks that come back), generated tasks whose window ended two weeks ago expire, one grouped disease round per day, whitewash on the greenhouse glass follows the weather and is remembered per greenhouse (wall block *Serre*) | `engine/tasks.py` (`_series_base`, `_is_stale`, `_disease_spec`), `engine/maintenance.py` (`whitewash_state`, `_shading`), `engine/wall.py` (`greenhouses`) |
 
 ---
 

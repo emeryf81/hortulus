@@ -585,40 +585,9 @@ def live_specs(ctx: TaskContext) -> list[TaskSpec]:
             )
         )
 
-    for zone_id, items in by_zone.items():
-        disease = ctx.disease.get(zone_id)
-        if disease is None or disease.level not in ("moderate", "high"):
-            continue
-        kinds: dict[str, list[str]] = {}
-        for _p, plant in items:
-            kind = DISEASE_PRONE.get(plant.family)
-            if kind:
-                kinds.setdefault(kind, []).append(plant.name(lang))
-        for kind, names in sorted(kinds.items()):
-            reason_key = disease.reasons[0] if disease.reasons else "wet_hours"
-            reason = t(
-                f"disease.reason.{reason_key}",
-                lang,
-                hours=round(disease.wet_hours),
-                humidity=round(disease.humidity_now) if disease.humidity_now is not None else "?",
-            )
-            specs.append(
-                TaskSpec(
-                    key=f"w:disease:{kind}:{zone_id}:{today.isoformat()}",
-                    type=TaskType.PEST_CHECK,
-                    due=today,
-                    title_key="task.disease_check",
-                    title_params={"plants": ", ".join(sorted(set(names))), "disease": t(f"disease.{kind}", lang)},
-                    description=t("desc.disease", lang, level=disease.level, reason=reason)
-                    + (f" {t('bio.disease', lang)}" if data.settings.eco_tips else ""),
-                    window_start=today,
-                    window_end=today + timedelta(days=1),
-                    priority=TaskPriority.HIGH if disease.level == "high" else TaskPriority.NORMAL,
-                    minutes=5 + 2 * len(names),
-                    source=TaskSource.WEATHER,
-                    zone_id=zone_id,
-                )
-            )
+    disease_spec = _disease_spec(ctx, by_zone)
+    if disease_spec is not None:
+        specs.append(disease_spec)
 
     for zone in data.zones:
         advice = ctx.greenhouse.get(zone.id)
@@ -661,6 +630,75 @@ def live_specs(ctx: TaskContext) -> list[TaskSpec]:
 
     specs.extend(weather_specs(ctx))
     return specs
+
+
+def _disease_spec(ctx: TaskContext, by_zone: Mapping[str, Sequence[tuple[Planting, Plant]]]) -> TaskSpec | None:
+    """One "check for diseases" round per day for every zone with a raised risk (2.3.0).
+
+    The title names the diseases, the description gives per zone the plants
+    and the reason; the priority is the highest of all zones.  The key holds
+    only the day, so a round ticked off today does not come back today, even
+    when another zone joins later.
+    """
+    data, today, lang = ctx.data, ctx.today, ctx.lang
+    kinds: set[str] = set()
+    lines: list[tuple[str, str]] = []
+    high = False
+    n_plants = 0
+    zone_ids: list[str] = []
+    for zone_id, items in by_zone.items():
+        disease = ctx.disease.get(zone_id)
+        if disease is None or disease.level not in ("moderate", "high"):
+            continue
+        names = sorted({plant.name(lang) for _p, plant in items if plant.family in DISEASE_PRONE})
+        zone_kinds = {DISEASE_PRONE[plant.family] for _p, plant in items if plant.family in DISEASE_PRONE}
+        if not names:
+            continue
+        reason_key = disease.reasons[0] if disease.reasons else "wet_hours"
+        reason = t(
+            f"disease.reason.{reason_key}",
+            lang,
+            hours=round(disease.wet_hours),
+            humidity=round(disease.humidity_now) if disease.humidity_now is not None else "?",
+        )
+        zone = data.zone(zone_id)
+        zone_name = zone.name if zone else zone_id
+        lines.append(
+            (
+                zone_name,
+                t(
+                    "desc.disease_zone",
+                    lang,
+                    zone=zone_name,
+                    plants=", ".join(names),
+                    diseases=", ".join(sorted(t(f"disease.{k}", lang) for k in zone_kinds)),
+                    level=t(f"risk.{disease.level}", lang),
+                    reason=reason,
+                ),
+            )
+        )
+        kinds |= zone_kinds
+        high = high or disease.level == "high"
+        n_plants += len(names)
+        zone_ids.append(zone_id)
+    if not lines:
+        return None
+    advice = t("desc.disease_advice", lang) + (f" {t('bio.disease', lang)}" if data.settings.eco_tips else "")
+    description = "\n".join([*(text for _name, text in sorted(lines)), advice])
+    return TaskSpec(
+        key=f"w:disease:{today.isoformat()}",
+        type=TaskType.PEST_CHECK,
+        due=today,
+        title_key="task.disease_check_all",
+        title_params={"diseases": ", ".join(sorted(t(f"disease.{k}", lang) for k in kinds))},
+        description=description,
+        window_start=today,
+        window_end=today + timedelta(days=1),
+        priority=TaskPriority.HIGH if high else TaskPriority.NORMAL,
+        minutes=5 + 2 * n_plants,
+        source=TaskSource.WEATHER,
+        zone_id=zone_ids[0] if len(zone_ids) == 1 else None,
+    )
 
 
 PEST_TASK = {
@@ -802,10 +840,47 @@ class MergeResult:
         return bool(self.created or self.updated or self.removed or self.auto_closed)
 
 
-def _series_progress(existing: Iterable[Task], key: str) -> Task | None:
-    """Latest archived occurrence of a recurring series."""
-    archived = [t_ for t_ in existing if t_.key and t_.key.startswith(key + "@") and not t_.is_open]
-    return max(archived, key=lambda t_: t_.due, default=None)
+def _occurrence_day(task: Task) -> date:
+    """The day a finished occurrence counts from: its completion, or its due date if it was done early."""
+    done = task.completed_at.date() if task.completed_at else task.due
+    return max(done, task.due)
+
+
+def _series_base(existing: Iterable[Task], key: str) -> date | None:
+    """Day the next occurrence of a recurring series counts from (None: never done).
+
+    The *latest* finished occurrence decides - by completion, not by due date.
+    Several occurrences can share a due date (one ticked off early gets a
+    follow-up on the same day); picking the oldest of those made every
+    regeneration bring the series back, see 2.3.0 in the changelog.
+    """
+    days = [_occurrence_day(t_) for t_ in existing if t_.key and t_.key.startswith(key + "@") and not t_.is_open]
+    return max(days, default=None)
+
+
+# A generated task whose window (or routine) ended this long ago, and that was
+# not moved by hand to a later day, is closed as skipped instead of staying
+# "overdue" forever (a sowing of last winter, a pest round of the summer).
+STALE_TASK_DAYS = 14
+
+
+def _is_stale(task: Task, spec: TaskSpec | None, today: date) -> bool:
+    window_end = spec.window_end if spec is not None else task.window_end
+    recurrence = spec.recurrence if spec is not None else task.recurrence
+    ends = [d for d in (window_end, recurrence.until if recurrence else None) if d is not None]
+    if not ends:
+        return False  # no window: "do it now" stays until done
+    limit = today - timedelta(days=STALE_TASK_DAYS)
+    # A day the gardener chose wins; a due date the engine pushed past the
+    # window (sowing advice "wait") does not keep a closed window alive.
+    return max(ends) < limit and (not task.user_modified or task.due < limit)
+
+
+def _spec_is_stale(spec: TaskSpec, today: date) -> bool:
+    """A task that would be expired again at once is not created at all."""
+    limit = today - timedelta(days=STALE_TASK_DAYS)
+    ends = [d for d in (spec.window_end, spec.recurrence.until if spec.recurrence else None) if d is not None]
+    return bool(ends) and max(ends) < limit
 
 
 def spec_to_task(spec: TaskSpec, lang: str, now: datetime, id_factory: Callable[[], str]) -> Task:
@@ -846,14 +921,21 @@ def merge_tasks(
     open_by_key = {t_.key: t_ for t_ in existing if t_.key and t_.is_open}
     closed_keys = {t_.key for t_ in existing if t_.key and not t_.is_open}
     progressed = {k.split("@")[0] for k in closed_keys if k and "@" in k}
-    spec_keys = {s.key for s in specs}
+    spec_by_key = {s.key: s for s in specs}
     out: list[Task] = []
 
     for task in existing:
         if task.source is TaskSource.USER or not task.key or not task.is_open:
             out.append(task)
             continue
-        if task.key in spec_keys:
+        if _is_stale(task, spec_by_key.get(task.key), today):
+            expired = replace(task, status=TaskStatus.SKIPPED, completed_at=now, updated_at=now)
+            expired.notes = [*task.notes, TaskNote(now, "auto: expired")]
+            out.append(expired)
+            result.auto_closed.append(expired)
+            closed_keys.add(task.key)  # not brought back below
+            continue
+        if task.key in spec_by_key:
             out.append(task)
             continue
         # The reason for this open task disappeared.
@@ -885,11 +967,12 @@ def merge_tasks(
             continue
         if spec.key in closed_keys and spec.recurrence is None:
             continue  # one-off task already done/skipped
+        if _spec_is_stale(spec, today):
+            continue  # its window or routine ended weeks ago: nothing to do any more
         if spec.recurrence is not None:
-            last = _series_progress(existing, spec.key)
-            if last is not None or spec.key in closed_keys:
-                base_day = last.completed_at.date() if last and last.completed_at else (last.due if last else today)
-                nxt = base_day + timedelta(days=spec.recurrence.interval_days)
+            base_day = _series_base(existing, spec.key)
+            if base_day is not None or spec.key in closed_keys:
+                nxt = (base_day or today) + timedelta(days=spec.recurrence.interval_days)
                 if spec.recurrence.until and nxt > spec.recurrence.until:
                     continue
                 spec = replace(spec, due=max(nxt, spec.due))
@@ -1005,7 +1088,9 @@ def complete_task(
     if task.recurrence and task.key and "@" not in task.key:
         series = task.key
         task.key = f"{series}@{task.due.isoformat()}"
-        nxt = today + timedelta(days=task.recurrence.interval_days)
+        # Ticked off early: the next one counts from the day this one was due,
+        # so it never comes back on the same day (2.3.0).
+        nxt = max(today, task.due) + timedelta(days=task.recurrence.interval_days)
         if task.recurrence.until is None or nxt <= task.recurrence.until:
             follow = replace(
                 task,

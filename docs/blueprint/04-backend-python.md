@@ -527,14 +527,21 @@ def merge_tasks(
     open_by_key = {t_.key: t_ for t_ in existing if t_.key and t_.is_open}
     closed_keys = {t_.key for t_ in existing if t_.key and not t_.is_open}
     progressed = {k.split("@")[0] for k in closed_keys if k and "@" in k}
-    spec_keys = {s.key for s in specs}
+    spec_by_key = {s.key: s for s in specs}
     out: list[Task] = []
 
     for task in existing:
         if task.source is TaskSource.USER or not task.key or not task.is_open:
             out.append(task)
             continue
-        if task.key in spec_keys:
+        if _is_stale(task, spec_by_key.get(task.key), today):
+            expired = replace(task, status=TaskStatus.SKIPPED, completed_at=now, updated_at=now)
+            expired.notes = [*task.notes, TaskNote(now, "auto: expired")]
+            out.append(expired)
+            result.auto_closed.append(expired)
+            closed_keys.add(task.key)  # not brought back below
+            continue
+        if task.key in spec_by_key:
             out.append(task)
             continue
         # The reason for this open task disappeared.
@@ -566,11 +573,12 @@ def merge_tasks(
             continue
         if spec.key in closed_keys and spec.recurrence is None:
             continue  # one-off task already done/skipped
+        if _spec_is_stale(spec, today):
+            continue  # its window or routine ended weeks ago: nothing to do any more
         if spec.recurrence is not None:
-            last = _series_progress(existing, spec.key)
-            if last is not None or spec.key in closed_keys:
-                base_day = last.completed_at.date() if last and last.completed_at else (last.due if last else today)
-                nxt = base_day + timedelta(days=spec.recurrence.interval_days)
+            base_day = _series_base(existing, spec.key)
+            if base_day is not None or spec.key in closed_keys:
+                nxt = (base_day or today) + timedelta(days=spec.recurrence.interval_days)
                 if spec.recurrence.until and nxt > spec.recurrence.until:
                     continue
                 spec = replace(spec, due=max(nxt, spec.due))

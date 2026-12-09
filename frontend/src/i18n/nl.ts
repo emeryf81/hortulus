@@ -516,6 +516,7 @@ export const nl: Record<string, string> = {
   "compat.shading": "{a} (ongeveer {height} cm hoog) zal {b} beschaduwen - zet hoge gewassen aan de kant weg van de zon.",
   "compat.shade_benefit": "{a} geeft {b} welkome zomerschaduw.",
   "alert.disease": "Ziekterisico {level} in {zone}",
+  "alert.disease_list": "Ziekterisico {level} in {count} zones",
   "alert.nutrients": "Voedingsbalans in {bed}: {status}",
   "autoplan.bed_not_empty": "{bed} heeft dit seizoen al gewassen - vink 'vervangen' aan om het opnieuw te plannen.",
   "autoplan.no_beds": "Geen lege bedden om te vullen. Kies bedden en vink 'vervangen' aan.",
