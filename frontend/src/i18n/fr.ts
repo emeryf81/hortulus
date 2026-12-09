@@ -518,6 +518,7 @@ export const fr: Record<string, string> = {
   "compat.shading": "{a} (environ {height} cm de haut) fera de l'ombre à {b} - plantez les cultures hautes du côté opposé au soleil.",
   "compat.shade_benefit": "{a} offre à {b} une ombre estivale bienvenue.",
   "alert.disease": "Risque de maladie {level} dans {zone}",
+  "alert.disease_list": "Risque de maladie {level} dans {count} zones",
   "alert.nutrients": "Équilibre nutritif dans {bed} : {status}",
   "autoplan.bed_not_empty": "{bed} a déjà des cultures cette saison - cochez « remplacer » pour le replanifier.",
   "autoplan.no_beds": "Aucune planche vide à remplir. Sélectionnez des planches et cochez « remplacer ».",

@@ -75,32 +75,49 @@ class Alert:
     bed_id: str | None = None
 
 
-def _disease_alerts(data: GardenData, zones: dict[str, Any], beds: dict[str, Any], today: date) -> list[Alert]:
-    """One disease alert per risk level ("high in A, B and C"), not one per zone."""
-    by_level: dict[str, list[Any]] = {"high": [], "moderate": []}
+def _disease_alerts(
+    data: GardenData, zones: dict[str, Any], beds: dict[str, Any], today: date, lang: str = "en"
+) -> list[Alert]:
+    """One disease banner for the whole garden, with a line per zone (zone - level: reason)."""
+    from .i18n import t
+
+    hits: list[tuple[Any, Any]] = []
     for zone in data.zones:
         dz = zones[zone.id].disease
         has_crops = any(beds[b.id].active_plantings for b in data.beds if b.zone_id == zone.id and b.id in beds)
-        if dz.level in by_level and has_crops:
-            by_level[dz.level].append((zone, dz))
-    out: list[Alert] = []
-    for level, hits in by_level.items():
-        if not hits:
-            continue
-        hits.sort(key=lambda h: h[0].name.casefold())
-        reasons = list(dict.fromkeys(r for _zone, dz in hits for r in dz.reasons))
-        out.append(
-            Alert(
-                f"disease:{level}:{today.isoformat()}",
-                "disease",
-                "critical" if level == "high" else "warning",
-                "alert.disease",
-                {"zone": ", ".join(z.name for z, _dz in hits), "zones": [z.name for z, _dz in hits],
-                 "level": level, "reasons": reasons},
-                zone_id=hits[0][0].id if len(hits) == 1 else None,
-            )
+        if dz.level in ("moderate", "high") and has_crops:
+            hits.append((zone, dz))
+    if not hits:
+        return []
+    hits.sort(key=lambda h: (h[1].level != "high", h[0].name.casefold()))
+    level = "high" if any(dz.level == "high" for _z, dz in hits) else "moderate"
+
+    def reason(dz: Any) -> str:
+        humidity = getattr(dz, "humidity_now", None)
+        return "; ".join(
+            t(f"disease.reason.{r}", lang, hours=round(getattr(dz, "wet_hours", 0) or 0),
+              humidity=round(humidity) if humidity is not None else "?")
+            for r in dz.reasons
         )  # fmt: skip
-    return out
+
+    lines = []
+    for zone, dz in hits:
+        text = t("alert.disease_line", lang, zone=zone.name, level=t(f"risk.{dz.level}", lang))
+        why = reason(dz)
+        lines.append(f"{text}: {why}" if why else text)
+    one = len(hits) == 1
+    return [
+        Alert(
+            f"disease:{today.isoformat()}",
+            "disease",
+            "critical" if level == "high" else "warning",
+            "alert.disease" if one else "alert.disease_list",
+            {"zone": ", ".join(z.name for z, _dz in hits), "zones": [z.name for z, _dz in hits],
+             "count": len(hits), "level": level, "lines": lines,
+             "reasons": list(dict.fromkeys(r for _z, dz in hits for r in dz.reasons))},
+            zone_id=hits[0][0].id if one else None,
+        )
+    ]  # fmt: skip
 
 
 @dataclass(slots=True)
@@ -596,7 +613,7 @@ def analyze(
                     bed_id=bed.id,
                 )
             )
-    alerts.extend(_disease_alerts(data, zones, beds, today))
+    alerts.extend(_disease_alerts(data, zones, beds, today, lang))
     for bed in data.beds:
         nb = beds[bed.id].nutrients
         if nb.status in ("deficient", "excess"):

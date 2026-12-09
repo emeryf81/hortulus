@@ -518,6 +518,7 @@ export const en: Record<string, string> = {
   "compat.shading": "{a} (about {height} cm tall) will shade {b} - plant tall crops on the side away from the sun.",
   "compat.shade_benefit": "{a} gives {b} welcome summer shade.",
   "alert.disease": "Disease risk {level} in {zone}",
+  "alert.disease_list": "Disease risk {level} in {count} zones",
   "alert.nutrients": "Nutrient balance in {bed}: {status}",
   "autoplan.bed_not_empty": "{bed} already has crops this season - tick 'replace' to re-plan it.",
   "autoplan.no_beds": "No empty beds to fill. Select beds and tick 'replace'.",

@@ -77,6 +77,8 @@ export class DashboardView extends LitElement {
       .alert::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--accent, var(--hl-text-muted)); }
       .alert > ha-icon { flex: none; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%;
         background: color-mix(in srgb, var(--accent, var(--hl-text-muted)) 14%, transparent); color: var(--accent, var(--hl-text)); }
+      .alert-lines { margin: 4px 0 0; padding-left: 18px; }
+      .alert-lines li { margin: 2px 0; }
       .alert.critical { --accent: var(--hl-danger); }
       .alert.warning { --accent: var(--hl-warning); }
       .alert.frost { --accent: var(--hl-info); }
@@ -219,7 +221,8 @@ export class DashboardView extends LitElement {
         ${a.alerts.map((al) => html`<div class="alert ${al.kind === "frost" ? "frost" : al.severity}" role=${al.severity === "critical" ? "alert" : "status"}>
           <ha-icon icon=${ALERT_ICON[al.kind] ?? "mdi:information-outline"}></ha-icon>
           <div><b>${this.t(al.message_key, al.params)}</b>
-            ${Array.isArray(al.params.plants) && al.params.plants.length ? html`<div class="small">${(al.params.plants as string[]).join(", ")}</div>` : nothing}</div>
+            ${Array.isArray(al.params.plants) && al.params.plants.length ? html`<div class="small">${(al.params.plants as string[]).join(", ")}</div>` : nothing}
+            ${Array.isArray(al.params.lines) && al.params.lines.length ? html`<ul class="alert-lines small">${(al.params.lines as string[]).map((line) => html`<li>${line}</li>`)}</ul>` : nothing}</div>
         </div>`)}
       </section>` : nothing}
 

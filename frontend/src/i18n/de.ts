@@ -518,6 +518,7 @@ export const de: Record<string, string> = {
   "compat.shading": "{a} (etwa {height} cm hoch) wird {b} beschatten - hohe Kulturen auf die sonnenabgewandte Seite pflanzen.",
   "compat.shade_benefit": "{a} spendet {b} willkommenen Sommerschatten.",
   "alert.disease": "Krankheitsrisiko {level} in {zone}",
+  "alert.disease_list": "Krankheitsrisiko {level} in {count} Bereichen",
   "alert.nutrients": "Nährstoffbilanz in {bed}: {status}",
   "autoplan.bed_not_empty": "{bed} hat in dieser Saison bereits Kulturen - „Ersetzen“ ankreuzen, um es neu zu planen.",
   "autoplan.no_beds": "Keine leeren Beete zu füllen. Beete auswählen und „Ersetzen“ ankreuzen.",
